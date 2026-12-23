@@ -34,7 +34,7 @@ class frLayer
   using EnclosureConstraints = std::vector<frLef58EnclosureConstraint*>;
   using Width2EnclosureConstraints = std::map<frCoord, EnclosureConstraints>;
   using CutClass2Width2EnclosureConstraints
-      = std::vector<Width2EnclosureConstraints>;
+      = std::map<int, Width2EnclosureConstraints>;
 
   // setters
   void setDbLayer(odb::dbTechLayer* dbLayer) { db_layer_ = dbLayer; }
@@ -830,9 +830,7 @@ class frLayer
         = [](CutClass2Width2EnclosureConstraints& lef58EncConstraints,
              frLef58EnclosureConstraint* con) {
             const int cutClassIdx = con->getCutClassIdx();
-            if (lef58EncConstraints.size() <= cutClassIdx) {
-              lef58EncConstraints.resize(cutClassIdx + 1);
-            }
+            // -1 is the unclassified cut bucket, distinct from class zero.
             lef58EncConstraints[cutClassIdx][con->getWidth()].push_back(con);
           };
     if (!con->isAboveOnly()) {
@@ -847,50 +845,40 @@ class frLayer
     }
   }
 
-  bool hasLef58EnclosureConstraint(int cutClassIdx,
-                                   bool above,
-                                   bool eol = false) const
+  const CutClass2Width2EnclosureConstraints& enclosureRules(
+      const bool above,
+      const bool eol) const
   {
-    CutClass2Width2EnclosureConstraints enclosure_constraints;
     if (above) {
-      enclosure_constraints
-          = eol ? aboveLef58EncEolConstraints_ : aboveLef58EncConstraints_;
-    } else {
-      enclosure_constraints
-          = eol ? belowLef58EncEolConstraints_ : belowLef58EncConstraints_;
+      return eol ? aboveLef58EncEolConstraints_ : aboveLef58EncConstraints_;
     }
-    if (cutClassIdx < 0 || enclosure_constraints.size() <= cutClassIdx) {
-      return false;
-    }
-    return !enclosure_constraints.at(cutClassIdx).empty();
+    return eol ? belowLef58EncEolConstraints_ : belowLef58EncConstraints_;
   }
 
-  frLayer::EnclosureConstraints getLef58EnclosureConstraints(int cutClassIdx,
-                                                             frCoord width,
-                                                             bool above,
-                                                             bool eol
-                                                             = false) const
+  bool hasLef58EnclosureConstraint(const int cutClassIdx,
+                                   const bool above,
+                                   const bool eol = false) const
   {
-    // initialize with empty vector
-    EnclosureConstraints result;
-    // check class and size match first
-    if (hasLef58EnclosureConstraint(cutClassIdx, above, eol)) {
-      CutClass2Width2EnclosureConstraints enclosure_constraints;
-      if (above) {
-        enclosure_constraints
-            = eol ? aboveLef58EncEolConstraints_ : aboveLef58EncConstraints_;
-      } else {
-        enclosure_constraints
-            = eol ? belowLef58EncEolConstraints_ : belowLef58EncConstraints_;
-      }
-      const auto& mmap = enclosure_constraints.at(cutClassIdx);
-      auto it = mmap.upper_bound(width);
-      if (it != mmap.begin()) {
-        it--;
-        result = it->second;
-      }
+    return enclosureRules(above, eol).contains(cutClassIdx);
+  }
+
+  EnclosureConstraints getLef58EnclosureConstraints(const int cutClassIdx,
+                                                    const frCoord width,
+                                                    const bool above,
+                                                    const bool eol
+                                                    = false) const
+  {
+    const auto& rules = enclosureRules(above, eol);
+    const auto bucket = rules.find(cutClassIdx);
+    if (bucket == rules.end()) {
+      return {};
     }
-    return result;
+    const auto& widths = bucket->second;
+    auto it = widths.upper_bound(width);
+    if (it == widths.begin()) {
+      return {};
+    }
+    return (--it)->second;
   }
 
   bool hasOrthSpacingTableConstraint() const

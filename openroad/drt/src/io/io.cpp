@@ -2362,10 +2362,16 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
                     layer->getName());
       continue;
     }
-    if (!rule->isCutClassValid()) {
+    // Legacy ENCLOSURE also arrives here, without a named cut class.
+    // Leave mixed class precedence and extra qualifiers unsupported.
+    if (!rule->isCutClassValid()
+        && (!layer->getTechLayerCutClassRules().empty()
+            || rule->getType() != odb::dbTechLayerCutEnclosureRule::DEFAULT
+            || rule->isExceptExtraCut() || rule->isPrl()
+            || rule->getMinLength() != 0)) {
       logger_->warn(DRT,
                     349,
-                    "LEF58_ENCLOSURE with no CUTCLASS is not supported. "
+                    "Unsupported classless ENCLOSURE combination. "
                     "Skipping for layer {}",
                     layer->getName());
       continue;
@@ -2373,13 +2379,15 @@ void io::Parser::setCutLayerProperties(odb::dbTechLayer* layer,
     std::unique_ptr<frConstraint> uCon
         = std::make_unique<frLef58EnclosureConstraint>(rule);
     auto rptr = static_cast<frLef58EnclosureConstraint*>(uCon.get());
-    rptr->setCutClassIdx(
-        tmpLayer->getCutClassIdx(rule->getCutClass()->getName()));
-    if (rptr->getCutClassIdx() < 0) {
-      logger_->error(DRT,
-                     148,
-                     "Invalid index for cut class {}.",
-                     rule->getCutClass()->getName());
+    if (rule->isCutClassValid()) {
+      rptr->setCutClassIdx(
+          tmpLayer->getCutClassIdx(rule->getCutClass()->getName()));
+      if (rptr->getCutClassIdx() < 0) {
+        logger_->error(DRT,
+                       148,
+                       "Invalid index for cut class {}.",
+                       rule->getCutClass()->getName());
+      }
     }
     getTech()->addUConstraint(std::move(uCon));
     tmpLayer->addLef58EnclosureConstraint(rptr);
@@ -2547,20 +2555,14 @@ void io::Parser::addRoutingLayer(odb::dbTechLayer* layer)
   std::vector<odb::dbTechMinEncRule*> minEncRules;
   layer->getMinEnclosureRules(minEncRules);
   for (odb::dbTechMinEncRule* rule : minEncRules) {
-    frUInt4 _minEnclosedWidth = -1;
-    bool hasMinenclosedareaWidth = rule->getEnclosureWidth(_minEnclosedWidth);
-    if (hasMinenclosedareaWidth) {
-      logger_->warn(
-          DRT,
-          139,
-          "minEnclosedArea constraint with width is not supported, skipped.");
-      continue;
-    }
-    int64_t _minEnclosedArea;
-    rule->getEnclosure(_minEnclosedArea);
-    frCoord minEnclosedArea = _minEnclosedArea;
+    int64_t area;
+    rule->getEnclosure(area);
     auto minEnclosedAreaConstraint
-        = std::make_unique<frMinEnclosedAreaConstraint>(minEnclosedArea);
+        = std::make_unique<frMinEnclosedAreaConstraint>(area);
+    frUInt4 width;
+    if (rule->getEnclosureWidth(width)) {
+      minEnclosedAreaConstraint->setWidth(width);
+    }
     tmpLayer->addMinEnclosedAreaConstraint(minEnclosedAreaConstraint.get());
     getTech()->addUConstraint(std::move(minEnclosedAreaConstraint));
   }

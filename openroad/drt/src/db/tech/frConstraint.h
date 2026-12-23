@@ -151,9 +151,9 @@ class frMinEnclosedAreaConstraint : public frConstraint
 {
  public:
   // constructor
-  frMinEnclosedAreaConstraint(frCoord areaIn) : area_(areaIn) {}
+  explicit frMinEnclosedAreaConstraint(int64_t areaIn) : area_(areaIn) {}
   // getter
-  frCoord getArea() const { return area_; }
+  int64_t getArea() const { return area_; }
   bool hasWidth() const { return (width_ != -1); }
   frCoord getWidth() const { return width_; }
   // setter
@@ -170,7 +170,7 @@ class frMinEnclosedAreaConstraint : public frConstraint
   }
 
  protected:
-  frCoord area_;
+  int64_t area_;
   frCoord width_{-1};
 };
 

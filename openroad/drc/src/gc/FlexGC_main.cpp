@@ -2145,6 +2145,40 @@ void FlexGCWorker::Impl::checkMetalShape_offGrid(gcPin* pin)
   }
 }
 
+namespace {
+// Only count metal sharing a positive-length edge with this particular hole.
+// A wider branch elsewhere on the same pin must not trigger WIDTH.
+frCoord enclosingWidth(const gcPin* pin,
+                       const gtl::polygon_90_data<frCoord>& hole)
+{
+  frCoord widest = 0;
+  for (const auto& rect : pin->getMaxRectangles()) {
+    if (rect->width() <= widest) {
+      continue;
+    }
+    const auto first = hole.begin();
+    for (auto it = first; it != hole.end();) {
+      const auto a = *it;
+      ++it;
+      const auto b = it == hole.end() ? *first : *it;
+      const bool vertical = a.x() == b.x();
+      const auto lo = vertical ? gtl::yl(*rect) : gtl::xl(*rect);
+      const auto hi = vertical ? gtl::yh(*rect) : gtl::xh(*rect);
+      const auto start = vertical ? a.y() : a.x();
+      const auto end = vertical ? b.y() : b.x();
+      const bool on_edge
+          = vertical ? a.x() == gtl::xl(*rect) || a.x() == gtl::xh(*rect)
+                     : a.y() == gtl::yl(*rect) || a.y() == gtl::yh(*rect);
+      if (on_edge && std::min(start, end) < hi && std::max(start, end) > lo) {
+        widest = rect->width();
+        break;
+      }
+    }
+  }
+  return widest;
+}
+}  // namespace
+
 void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
 {
   auto net = pin->getNet();
@@ -2153,11 +2187,20 @@ void FlexGCWorker::Impl::checkMetalShape_minEnclosedArea(gcPin* pin)
   if (getTech()->getLayer(layerNum)->hasMinEnclosedArea()) {
     for (auto holeIt = poly->begin_holes(); holeIt != poly->end_holes();
          holeIt++) {
-      auto& hole_poly = *holeIt;
+      const auto& hole_poly = *holeIt;
+      const auto area = gtl::area(hole_poly);
+      frCoord width = -1;
       for (auto con :
            getTech()->getLayer(layerNum)->getMinEnclosedAreaConstraints()) {
-        auto reqArea = con->getArea();
-        if (gtl::area(hole_poly) < reqArea) {
+        if (area < con->getArea()) {
+          if (con->hasWidth()) {
+            if (width < 0) {
+              width = enclosingWidth(pin, hole_poly);
+            }
+            if (width <= con->getWidth()) {
+              continue;
+            }
+          }
           auto& polys = net->getPolygons(layerNum, false);
           using boost::polygon::operators::operator&;
           auto intersection_polys = polys & (*poly);

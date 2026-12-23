@@ -1,5 +1,42 @@
 # Routing compatibility work
 
+## Width-qualified holes and classless enclosures
+
+This branch now imports two previously skipped cases. The changes apply to
+all processes. No platform-specific data or via preferences are built in.
+
+* **DRT-0139**. Preserve 64-bit `MINENCLOSEDAREA` and its optional `WIDTH`.
+  For each undersized hole, use the short dimension of maximal metal
+  rectangles sharing a positive-length boundary segment with that hole.
+  At least one such width must strictly exceed the qualifier. Width equality
+  and area equality are legal. A distant wide branch is irrelevant.
+* **DRT-0349**. Import ordinary two-overhang `ENCLOSURE` on cut layers
+  without cut classes. OpenDB also uses the LEF58 representation for legacy
+  LEF. Index unclassified cuts separately from class zero. Reuse the
+  existing above/below, width bucket and rotated overhang checks. Missing
+  containing plates fail unconditional enclosure checks. Keep the diagnostic
+  for mixed class precedence and unsupported classless combinations.
+
+See the [LEF 5.8 reference on enclosure](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.pdf#page=24)
+and [minimum enclosed area](https://coriolis.lip6.fr/doc/lefdef/lefdefref/lefdefref.pdf#page=63).
+These are local geometry checks. Fixed-only geometry, access via selection,
+and full-chip verification still need separate coverage.
+
+Run `bazelisk test -c fastbuild --test_output=errors //openroad/drt/test:gc_unittest`.
+The suite passed 239 cases on Linux, including 15 new cases in
+[the parser](../openroad/drt/test/parserTest.cpp) and
+[geometry checker](../openroad/drt/test/gcTest.cpp). The external pilot
+used an older binary. An integrated route with a rebuilt executable and a
+comparison against independent polygon checks remain necessary.
+
+DRT-0142 remains open. The legacy spacing import preserves the presence
+of NOTCHLENGTH but loses its threshold. Restore the database value and
+round-trip tests before checking notch geometry. DRT-0625 needs separate
+wrong-direction minimum-width handling in routing and checking. Neither
+warning is suppressed here.
+
+## Initial investigation
+
 The `spec2si-extensions` branch starts from upstream
 `3f5aa0d9483a63719ec7bc206d3be3cd8b003c27`. This first entry records
 triage only. No routing algorithm or technology rule has been changed.

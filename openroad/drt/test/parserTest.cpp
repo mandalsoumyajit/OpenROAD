@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -249,6 +250,50 @@ TEST_F(NdrSafeDistTest, ViaOnANetSetsTheOverhang)
   EXPECT_GE(router_cfg->getDrcDist(kM2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kV2), 300);
   EXPECT_GE(router_cfg->getDrcDist(kM3), 300);
+}
+
+TEST_F(Fixture, WidthQualifiedHoleAndClasslessEnclosure)
+{
+  auto* db = db_tech->getDb();
+  auto* block = odb::dbBlock::create(odb::dbChip::create(db, db_tech), "top");
+  block->setMinRoutingLayer(1);
+  block->setMaxRoutingLayer(1);
+  db_tech->setManufacturingGrid(10);
+  auto* metal = db_tech->findLayer("m1");
+  ASSERT_NE(metal, nullptr);
+  metal->setWidth(100);
+  metal->setMinWidth(100);
+  auto* area = odb::dbTechMinEncRule::create(metal);
+  area->setEnclosure(int64_t{1} << 33);
+  area->setEnclosureWidth(180);
+  auto* cut
+      = odb::dbTechLayer::create(db_tech, "v1", odb::dbTechLayerType::CUT);
+  auto* enc = odb::dbTechLayerCutEnclosureRule::create(cut);
+  enc->setType(odb::dbTechLayerCutEnclosureRule::DEFAULT);
+  enc->setBelow(true);
+  enc->setFirstOverhang(30);
+  enc->setSecondOverhang(10);
+
+  frDesign parsed(logger.get(), router_cfg.get());
+  parsed.setTopBlock(std::make_unique<frBlock>("top"));
+  io::Parser parser(db, &parsed, logger.get(), router_cfg.get());
+  parser.readTechAndLibs(db);
+
+  const auto* m1 = parsed.getTech()->getLayer("m1");
+  ASSERT_NE(m1, nullptr);
+  const auto& holes = m1->getMinEnclosedAreaConstraints();
+  ASSERT_EQ(holes.size(), 1);
+  EXPECT_EQ(holes.front()->getArea(), int64_t{1} << 33);
+  EXPECT_EQ(holes.front()->getWidth(), 180);
+  const auto* v1 = parsed.getTech()->getLayer("v1");
+  ASSERT_NE(v1, nullptr);
+  EXPECT_FALSE(v1->hasLef58EnclosureConstraint(-1, true));
+  EXPECT_FALSE(v1->hasLef58EnclosureConstraint(0, false));
+  const auto rules = v1->getLef58EnclosureConstraints(-1, 100, false);
+  ASSERT_EQ(rules.size(), 1);
+  EXPECT_TRUE(rules.front()->isValidOverhang(10, 30));
+  EXPECT_TRUE(rules.front()->isValidOverhang(31, 11));
+  EXPECT_FALSE(rules.front()->isValidOverhang(29, 10));
 }
 
 TEST_F(Fixture, MinStep58CopiesSecondAdjacentLength)

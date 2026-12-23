@@ -1038,6 +1038,47 @@ TEST_F(GCFixture, min_enclosed_area)
              odb::Rect(50, 50, 150, 150));
 }
 
+using HoleWidthFixture = FixtureWithParam<std::tuple<int, int64_t, bool>>;
+
+TEST_P(HoleWidthFixture, width_qualified_hole)
+{
+  const auto [width, area, violation] = GetParam();
+  auto con = std::make_unique<frMinEnclosedAreaConstraint>(area);
+  con->setWidth(width);
+  auto* tech = design->getTech();
+  tech->getLayer(2)->addMinEnclosedAreaConstraint(con.get());
+  tech->addUConstraint(std::move(con));
+
+  // A 200 x 200 hole bounded by three 100-wide wires and one 200-wide
+  // wire. A 400-wide branch on this same polygon does not border the hole.
+  auto* net = makeNet("ring");
+  makePathsegExt(net, 2, {200, 200}, {500, 200});
+  makePathsegExt(net, 2, {200, 200}, {200, 550});
+  makePathsegExt(net, 2, {500, 200}, {500, 550});
+  makePathsegExt(net, 2, {200, 550}, {500, 550}, 200);
+  makePathsegExt(net, 2, {500, 200}, {1200, 200});
+  makePathsegExt(net, 2, {1200, 200}, {1200, 800}, 400);
+  runGC();
+  const auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), violation ? 1 : 0);
+  if (violation) {
+    testMarker(markers.front().get(),
+               2,
+               frConstraintTypeEnum::frcMinEnclosedAreaConstraint,
+               odb::Rect(250, 250, 450, 450));
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    EnclosedArea,
+    HoleWidthFixture,
+    ::testing::Values(std::make_tuple(199, 40001, true),
+                      std::make_tuple(200, 40001, false),
+                      std::make_tuple(201, 40001, false),
+                      std::make_tuple(199, 40000, false),
+                      std::make_tuple(199, 39999, false),
+                      std::make_tuple(199, int64_t{1} << 33, true)));
+
 using Lef58AreaFixture = FixtureWithParam<bool>;
 
 TEST_P(Lef58AreaFixture, lef58_area)
@@ -2213,7 +2254,8 @@ struct EnclosureCandidateFixture
   frLef58EnclosureConstraint* addRule(frCoord width,
                                       frCoord first,
                                       frCoord second,
-                                      bool end_side = false)
+                                      bool end_side = false,
+                                      int cut_class = 0)
   {
     const bool above = std::get<0>(GetParam());
     auto* layer = design->getTech()->getLayer(3);
@@ -2226,7 +2268,7 @@ struct EnclosureCandidateFixture
     rule->setType(end_side ? odb::dbTechLayerCutEnclosureRule::ENDSIDE
                            : odb::dbTechLayerCutEnclosureRule::DEFAULT);
     auto con = std::make_unique<frLef58EnclosureConstraint>(rule);
-    con->setCutClassIdx(0);
+    con->setCutClassIdx(cut_class);
     auto* result = con.get();
     layer->addLef58EnclosureConstraint(result);
     design->getTech()->addUConstraint(std::move(con));
@@ -2235,7 +2277,8 @@ struct EnclosureCandidateFixture
 
   odb::Rect makeEnclosure(const odb::Rect& cut,
                           const odb::Rect& plate,
-                          const odb::Rect& wire)
+                          const odb::Rect& wire,
+                          bool classified = true)
   {
     const auto [above, transpose] = GetParam();
     const auto point = [transpose](int x, int y) {
@@ -2247,7 +2290,9 @@ struct EnclosureCandidateFixture
     };
     addLayer(design->getTech(), "v2", dbTechLayerType::CUT);
     addLayer(design->getTech(), "m2", dbTechLayerType::ROUTING);
-    makeCutClass(3, "Vx", cut.minDXDY(), cut.maxDXDY());
+    if (classified) {
+      makeCutClass(3, "Vx", cut.minDXDY(), cut.maxDXDY());
+    }
     auto via = std::make_unique<frViaDef>("v");
     for (int layer = 2; layer <= 4; ++layer) {
       auto shape = std::make_unique<frRect>();
@@ -2278,6 +2323,30 @@ struct EnclosureCandidateFixture
     return rectangle(cut);
   }
 };
+
+TEST_P(EnclosureCandidateFixture, classless_enclosure_short)
+{
+  const auto cut = makeEnclosure(
+      {-50, -50, 50, 50}, {-150, -70, 150, 70}, {-150, -70, 150, 70}, false);
+  addRule(140, 100, 21, false, -1);
+  runGC();
+  const auto& markers = worker.getMarkers();
+  ASSERT_EQ(markers.size(), 1);
+  testMarker(markers.front().get(),
+             std::get<0>(GetParam()) ? 4 : 2,
+             frConstraintTypeEnum::frcLef58EnclosureConstraint,
+             cut);
+}
+
+TEST_P(EnclosureCandidateFixture, classless_enclosure_boundary)
+{
+  makeEnclosure(
+      {-50, -50, 50, 50}, {-150, -70, 150, 70}, {-150, -70, 150, 70}, false);
+  addRule(140, 100, 20, false, -1);
+  addRule(141, 200, 21, false, -1);
+  runGC();
+  EXPECT_TRUE(worker.getMarkers().empty());
+}
 
 TEST_P(EnclosureCandidateFixture, lef58_enclosure_containing_alternative)
 {

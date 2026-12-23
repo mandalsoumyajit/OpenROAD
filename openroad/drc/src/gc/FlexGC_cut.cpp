@@ -687,17 +687,19 @@ void FlexGCWorker::Impl::checkMetalWidthViaTable()
 void FlexGCWorker::Impl::checkLef58Enclosure_main(
     gcRect* viaRect,
     gcRect* encRect,
+    const bool above,
     const std::vector<gcRect*>& candidates)
 {
   auto layer = getTech()->getLayer(viaRect->getLayerNum());
   auto cutClassIdx = layer->getCutClassIdx(viaRect->width(), viaRect->length());
-  bool above = encRect->getLayerNum() > viaRect->getLayerNum();
+  const auto metal_layer = viaRect->getLayerNum() + (above ? 1 : -1);
   const auto& constraints = layer->getLef58EnclosureConstraints(
-      cutClassIdx, encRect->width(), above);
+      cutClassIdx, encRect ? encRect->width() : 0, above);
   if (constraints.empty()) {
     return;
   }
-  frLef58EnclosureConstraint* lastCon = nullptr;
+  // A cut with no containing plate fails an unconditional enclosure rule.
+  frLef58EnclosureConstraint* lastCon = constraints.front();
   for (auto* candidate : candidates) {
     frCoord sideOverhang = std::min(gtl::xh(*candidate) - gtl::xh(*viaRect),
                                     gtl::xl(*viaRect) - gtl::xl(*candidate));
@@ -721,17 +723,18 @@ void FlexGCWorker::Impl::checkLef58Enclosure_main(
   auto net = viaRect->getNet();
   auto marker = std::make_unique<frMarker>();
   marker->setBBox(markerBox);
-  marker->setLayerNum(encRect->getLayerNum());
+  marker->setLayerNum(metal_layer);
   marker->setConstraint(lastCon);
   marker->addSrc(net->getOwner());
-  frCoord llx = gtl::xl(*encRect);
-  frCoord lly = gtl::yl(*encRect);
-  frCoord urx = gtl::xh(*encRect);
-  frCoord ury = gtl::yh(*encRect);
-  marker->addAggressor(net->getOwner(),
-                       std::make_tuple(encRect->getLayerNum(),
-                                       odb::Rect(llx, lly, urx, ury),
-                                       encRect->isFixed()));
+  const auto* metal = encRect ? encRect : viaRect;
+  frCoord llx = gtl::xl(*metal);
+  frCoord lly = gtl::yl(*metal);
+  frCoord urx = gtl::xh(*metal);
+  frCoord ury = gtl::yh(*metal);
+  marker->addAggressor(
+      net->getOwner(),
+      std::make_tuple(
+          metal_layer, odb::Rect(llx, lly, urx, ury), metal->isFixed()));
   llx = gtl::xl(*viaRect);
   lly = gtl::yl(*viaRect);
   urx = gtl::xh(*viaRect);
@@ -783,12 +786,12 @@ void FlexGCWorker::Impl::checkLef58Enclosure_main(gcRect* rect)
   if (hasBelowConstraints) {
     std::vector<gcRect*> candidates;
     gcRect* belowEnc = getEnclosure(rect, layer->getLayerNum() - 1, candidates);
-    checkLef58Enclosure_main(rect, belowEnc, candidates);
+    checkLef58Enclosure_main(rect, belowEnc, false, candidates);
   }
   if (hasAboveConstraints) {
     std::vector<gcRect*> candidates;
     gcRect* aboveEnc = getEnclosure(rect, layer->getLayerNum() + 1, candidates);
-    checkLef58Enclosure_main(rect, aboveEnc, candidates);
+    checkLef58Enclosure_main(rect, aboveEnc, true, candidates);
   }
 }
 
