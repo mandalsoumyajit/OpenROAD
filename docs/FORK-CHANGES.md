@@ -75,3 +75,23 @@ that the new geometry is legal.
    or dense placement support.
 4. Keep licensed kits and proprietary designs outside this repository.
    Upstreamable changes should be small and include public Bazel tests.
+
+## Incremental routing and ECO route protection
+
+A routed net can be locked for a detailed routing pass with
+`$net setWireType FIXED` before calling `detailed_route`. The detailed
+router checks the current net flag as well as the wire's original path
+encoding. A fixed path in a DEF remains protected even when the net flag
+is reset. Remove obsolete wires for edited nets before rerouting. Save
+the database first and limit the operation to a disposable copy.
+
+The regression `Fixture.RefreshEcoWireLocks` in
+[parserTest.cpp](../openroad/drt/test/parserTest.cpp) checks the initial
+import, dynamic locking and unlocking, explicit fixed paths and removal
+of a wire. It runs in `//openroad/drt/test:gc_unittest`.
+
+Use incremental legalization and global routing around a local edit.
+The detailed routing pass still needs valid access points, guides and
+available tracks. Verify preserved geometry, connectivity, DRC and timing
+before accepting a checkpoint. If a fixed neighbor blocks the edit, report
+the failure and choose a larger repair region explicitly.

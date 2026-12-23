@@ -672,6 +672,17 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
                 || net->getWireType() == odb::dbWireType::FIXED));
   bool fr_net_routed = !netIn->getShapes().empty() || !netIn->getVias().empty()
                        || !netIn->getPatchWires().empty();
+  // An ECO can lock a routed net without rewriting its wire opcodes. Check
+  // both sources even on a refresh that reuses the existing route shapes.
+  odb::dbWireDecoder decoder;
+  odb::dbWireDecoder::OpCode pathId = odb::dbWireDecoder::END_DECODE;
+  netIn->setFixed(false);
+  if (!net->isSpecial() && net->getWire() != nullptr) {
+    decoder.begin(net->getWire());
+    pathId = decoder.next();
+    netIn->setFixed(net->getWireType() == odb::dbWireType::FIXED
+                    || decoder.getWireType() == odb::dbWireType::FIXED);
+  }
   netIn->setHasInitialRouting(false);
   if (fr_net_routed) {
     if (!db_net_routed) {
@@ -706,14 +717,9 @@ void io::Parser::updateNetRouting(frNet* netIn, odb::dbNet* net)
   frCoord right = -1;
   frCoord top = -1;
   frCoord width = 0;
-  odb::dbWireDecoder decoder;
-
   if (!net->isSpecial() && net->getWire() != nullptr) {
-    decoder.begin(net->getWire());
-    odb::dbWireDecoder::OpCode pathId = decoder.next();
-    if (decoder.getWireType() == odb::dbWireType::FIXED) {
-      netIn->setFixed(true);
-    } else if (decoder.getWireType() != odb::dbWireType::ROUTED) {
+    if (decoder.getWireType() != odb::dbWireType::FIXED
+        && decoder.getWireType() != odb::dbWireType::ROUTED) {
       logger_->error(DRT,
                      310,
                      "Unsupported net wiring {} for net {}",

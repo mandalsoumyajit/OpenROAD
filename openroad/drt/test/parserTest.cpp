@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "db/obj/frBlock.h"
+#include "db/obj/frNet.h"
 #include "db/obj/frShape.h"
 #include "db/obj/frVia.h"
 #include "db/tech/frConstraint.h"
@@ -19,9 +20,49 @@
 #include "io/io.h"
 #include "odb/db.h"
 #include "odb/dbTypes.h"
+#include "odb/dbWireCodec.h"
 
 namespace drt {
 namespace {
+
+TEST_F(Fixture, RefreshEcoWireLocks)
+{
+  auto* db = db_tech->getDb();
+  auto* block = odb::dbBlock::create(odb::dbChip::create(db, db_tech), "block");
+  auto* layer = design->getTech()->getLayer(2)->getDbLayer();
+  auto make_net = [&](const char* name, odb::dbWireType type) {
+    auto* net = odb::dbNet::create(block, name);
+    odb::dbWireEncoder encoder;
+    encoder.begin(odb::dbWire::create(net));
+    encoder.newPath(layer, type);
+    encoder.addPoint(100, 100);
+    encoder.addPoint(500, 100);
+    encoder.end();
+    return net;
+  };
+  auto* editable = make_net("editable", odb::dbWireType::ROUTED);
+  auto* locked = make_net("locked", odb::dbWireType::ROUTED);
+  auto* fixed = make_net("fixed", odb::dbWireType::FIXED);
+  locked->setWireType(odb::dbWireType::FIXED);
+  fixed->setWireType(odb::dbWireType::ROUTED);
+  io::Parser parser(db, design.get(), logger.get(), router_cfg.get());
+  auto* a = parser.addNet(editable);
+  auto* b = parser.addNet(locked);
+  auto* c = parser.addNet(fixed);
+  EXPECT_FALSE(a->isFixed());
+  EXPECT_TRUE(b->isFixed());
+  EXPECT_TRUE(c->isFixed());
+  editable->setWireType(odb::dbWireType::FIXED);
+  locked->setWireType(odb::dbWireType::ROUTED);
+  parser.updateDesign();
+  EXPECT_TRUE(a->isFixed());
+  EXPECT_FALSE(b->isFixed());
+  EXPECT_TRUE(c->isFixed());
+  odb::dbWire::destroy(editable->getWire());
+  parser.updateDesign();
+  EXPECT_FALSE(a->isFixed());
+  EXPECT_FALSE(a->hasInitialRouting());
+}
 
 class DefaultViaTest : public Fixture
 {
