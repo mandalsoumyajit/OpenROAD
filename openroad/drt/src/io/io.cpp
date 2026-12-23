@@ -3927,7 +3927,8 @@ void io::Writer::updateDb(odb::dbDatabase* db,
         odb::dbWireDecoder decoder;
         decoder.begin(net->getWire());
         decoder.next();
-        if (decoder.getWireType() == odb::dbWireType::FIXED) {
+        if (net->getWireType() == odb::dbWireType::FIXED
+            || decoder.getWireType() == odb::dbWireType::FIXED) {
           continue;
         }
         odb::dbWire::destroy(net->getWire());

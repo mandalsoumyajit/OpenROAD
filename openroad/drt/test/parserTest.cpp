@@ -58,6 +58,16 @@ TEST_F(Fixture, RefreshEcoWireLocks)
   EXPECT_TRUE(a->isFixed());
   EXPECT_FALSE(b->isFixed());
   EXPECT_TRUE(c->isFixed());
+  // A full writeback drops non-fixed wires before rebuilding edited nets.
+  // Both kinds of protected route must survive that sweep unchanged.
+  auto* editable_wire = editable->getWire();
+  auto* fixed_wire = fixed->getWire();
+  io::Writer writer(design.get(), logger.get());
+  writer.updateDb(db, router_cfg.get());
+  ASSERT_NE(editable->getWire(), nullptr);
+  EXPECT_EQ(editable_wire, editable->getWire());
+  EXPECT_EQ(fixed_wire, fixed->getWire());
+  EXPECT_NE(locked->getWire(), nullptr);
   odb::dbWire::destroy(editable->getWire());
   parser.updateDesign();
   EXPECT_FALSE(a->isFixed());
